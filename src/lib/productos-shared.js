@@ -33,7 +33,7 @@ const IMAGEN_FALLBACK = IMAGEN_POR_CATEGORIA[CATEGORIA_POR_DEFECTO];
 const CAT_ID = Object.fromEntries(categorias.map(c => [c.nombre, c.id]));
 
 // Solo se usa cuando el producto vino sin categoría desde el miniservice.
-function deducirCategoria(descripcion) {
+export function deducirCategoria(descripcion) {
   const n = (descripcion || '').toLowerCase();
   if (/queso|muzzarella|mozzarella|rallado/.test(n))                                    return 'Quesos';
   if (/leche|yogur|crema|manteca|danonino|flan|ricota|postre/.test(n))                  return 'Lácteos';

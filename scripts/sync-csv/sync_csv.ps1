@@ -26,6 +26,12 @@ function Log([string]$msg) {
   Add-Content -Path $logFile -Value $linea -Encoding UTF8
 }
 
+# Texto seguro para meter entre comillas en JSON.
+function Texto-Json([string]$s) {
+  $barra = [string][char]92
+  return ($s.Replace($barra, $barra + $barra).Replace('"', $barra + '"') -replace '[\x00-\x1F]', ' ')
+}
+
 function Leer-ErrorHttp($err) {
   try {
     $stream = $err.Exception.Response.GetResponseStream()
@@ -71,6 +77,7 @@ try {
   foreach ($c in 'cod_ab', 'lista1', 'exi_act1') {
     if ($cols -notcontains $c) { throw "Falta la columna '$c' en el CSV (columnas: $($cols -join ', '))." }
   }
+  $conDescripcion = $cols -contains 'descrip'
 
   $sb = New-Object Text.StringBuilder
   [void]$sb.Append('[')
@@ -89,7 +96,10 @@ try {
     }
     if (-not $primero) { [void]$sb.Append(',') }
     $primero = $false
-    [void]$sb.Append('{"codigo":"' + $cod + '","precio":' + $precio.ToString('0.###', $inv) + ',"stock":' + $stock.ToString('0.###', $inv) + '}')
+    # La descripción sirve para sumar productos nuevos a la base y para avisar
+    # cuando un código cambió de producto o quedó libre (DISPO).
+    $desc = if ($conDescripcion) { ',"descripcion":"' + (Texto-Json ([string]$f.descrip).Trim()) + '"' } else { '' }
+    [void]$sb.Append('{"codigo":"' + $cod + '"' + $desc + ',"precio":' + $precio.ToString('0.###', $inv) + ',"stock":' + $stock.ToString('0.###', $inv) + '}')
     $validas++
   }
   [void]$sb.Append(']')

@@ -1,11 +1,16 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Plus, Pencil, Save, X, Search, Upload, ImageIcon, Package, EyeOff, Globe, Camera, ScanLine, Loader2 } from 'lucide-react';
+import { ArrowLeft, Plus, Pencil, Save, X, Search, Upload, ImageIcon, Package, EyeOff, Globe, Camera, ScanLine, Loader2, AlertTriangle, Check, Sparkles } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { categorias } from '@/data/mockData';
 import { formatPrecio } from '@/lib/productos';
-import { POR_PAGINA_ADMIN, terminosBusqueda } from '@/lib/productos-shared';
+import { POR_PAGINA_ADMIN, terminosBusqueda, deducirCategoria } from '@/lib/productos-shared';
+import { sugerirNombreWeb } from '@/lib/nombreWeb';
+
+// Código que el sistema del súper dejó libre para reusar ("DISPO" / "NO DISPO").
+const esDispo = d => /^\s*(NO\s+)?DISPO\b/i.test(d || '');
+const CATEGORIAS_VALIDAS = new Set(categorias.map(c => c.nombre));
 import Paginacion from '@/components/catalog/Paginacion';
 import EscanerCodigoBarras from '@/components/admin/EscanerCodigoBarras';
 
@@ -54,9 +59,12 @@ export default function AdminProductos() {
     setLoading(true);
     const desde = (pagina - 1) * POR_PAGINA_ADMIN;
 
+    contarParaRevisar();
+
     let q = supabase.from('productos').select('*', { count: 'exact' });
     if (estado === 'publicados')     q = q.eq('publicado', true);
     if (estado === 'no-publicados')  q = q.eq('publicado', false);
+    if (estado === 'revisar')        q = q.not('revisar', 'is', null);
     if (catFiltro)                   q = q.eq('categoria', catFiltro);
 
     const palabras = terminosBusqueda(busquedaAplicada);
@@ -80,6 +88,21 @@ export default function AdminProductos() {
       setTotPag(Math.max(1, Math.ceil((count || 0) / POR_PAGINA_ADMIN)));
     }
     setLoading(false);
+  };
+
+  // Productos que la sincronización marcó: el súper les cambió la descripción
+  // o el código quedó libre (DISPO). Si la columna todavía no existe, 0.
+  const [paraRevisar, setParaRevisar] = useState(0);
+  const contarParaRevisar = async () => {
+    const { count, error } = await supabase.from('productos')
+      .select('id', { count: 'exact', head: true })
+      .not('revisar', 'is', null);
+    setParaRevisar(error ? 0 : count || 0);
+  };
+
+  const marcarRevisado = async id => {
+    await supabase.from('productos').update({ revisar: null, revisar_desde: null }).eq('id', id);
+    await cargar();
   };
 
   // 350ms sin teclas antes de consultar.
@@ -121,7 +144,8 @@ export default function AdminProductos() {
     }
 
     const { data } = await q.order('publicado').order('descripcion').limit(40);
-    setAltaResultados(data || []);
+    // Un código libre (DISPO) no es un producto para publicar.
+    setAltaResultados((data || []).filter(r => !esDispo(r.descripcion)));
     setAltaBuscada(true);
     setAltaBuscando(false);
   };
@@ -160,14 +184,18 @@ export default function AdminProductos() {
     setAltaBuscando(false);
   };
 
-  // Publicar = editar la fila que ya existe, con publicado en true.
+  // Publicar = editar la fila que ya existe, con publicado en true. Si todavía
+  // no tiene nombre para la página ni categoría, se proponen solos (se pueden
+  // corregir antes de guardar).
   const elegirDeLaBusqueda = p => {
     setForm({
       ...p,
       precio:          String(p.precio ?? ''),
       precio_anterior: String(p.precio_anterior || ''),
       stock:           String(p.stock || ''),
-      descripcion_web: p.descripcion_web || '',
+      descripcion_web: p.descripcion_web || sugerirNombreWeb(p.descripcion),
+      categoria:       CATEGORIAS_VALIDAS.has(p.categoria) ? p.categoria : deducirCategoria(p.descripcion),
+      unidad:          p.unidad || 'Uni',
       foto_url:        p.foto_url || '',
       cod_barra:       p.cod_barra || codigoEscaneado || '',
       publicado:       true,
@@ -183,6 +211,7 @@ export default function AdminProductos() {
       precio_anterior: String(p.precio_anterior || ''),
       stock:           String(p.stock || ''),
       descripcion_web: p.descripcion_web || '',
+      categoria:       CATEGORIAS_VALIDAS.has(p.categoria) ? p.categoria : deducirCategoria(p.descripcion),
       foto_url:        p.foto_url || '',
       cod_barra:       p.cod_barra || '',
     });
@@ -253,6 +282,8 @@ export default function AdminProductos() {
       activo:          !!form.activo,
       publicado:       !!form.publicado,
       actualizado_en:  new Date().toISOString(),
+      // Guardar un producto marcado "para revisar" cuenta como revisado.
+      ...('revisar' in form ? { revisar: null, revisar_desde: null } : {}),
     };
     const guardar = datos => modal === 'crear'
       // carga_manual protege a este producto de la despublicación automática:
@@ -306,6 +337,7 @@ export default function AdminProductos() {
           <select value={estado} onChange={e => setEstado(e.target.value)} className="input bg-white w-auto">
             <option value="publicados">En la página</option>
             <option value="no-publicados">Fuera de la página</option>
+            <option value="revisar">Para revisar{paraRevisar ? ` (${paraRevisar})` : ''}</option>
             <option value="todos">Todos</option>
           </select>
           <span className="self-center text-sm text-gray-500">
@@ -314,6 +346,19 @@ export default function AdminProductos() {
               : `${(pagina - 1) * POR_PAGINA_ADMIN + 1}–${Math.min(pagina * POR_PAGINA_ADMIN, total)} de ${total}`}
           </span>
         </div>
+
+        {paraRevisar > 0 && estado !== 'revisar' && (
+          <button type="button" onClick={() => setEstado('revisar')}
+            className="w-full mb-4 flex items-start gap-3 text-left bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 hover:bg-amber-100 transition-colors">
+            <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+            <span className="text-sm text-amber-900">
+              <strong>{paraRevisar} producto{paraRevisar === 1 ? '' : 's'} para revisar.</strong>{' '}
+              El sistema del súper les cambió la descripción o el código quedó libre (DISPO).
+              Fijate que el nombre y la foto de la página sigan siendo correctos.
+              <span className="font-bold text-amber-700"> Ver →</span>
+            </span>
+          </button>
+        )}
 
         {loading ? (
           <div className="text-center py-12 text-gray-400">Cargando...</div>
@@ -341,11 +386,38 @@ export default function AdminProductos() {
                               <Package className="w-4 h-4 text-gray-400" />
                             </div>
                         }
-                        <div>
+                        <div className="min-w-0">
                           <p className="font-medium text-gray-900 line-clamp-1">{p.descripcion}</p>
+                          {p.descripcion_web && p.descripcion_web !== p.descripcion && (
+                            <p className="text-xs text-gray-500 line-clamp-1">En la página: {p.descripcion_web}</p>
+                          )}
                           {p.codigo && <p className="text-xs text-gray-400">#{p.codigo}</p>}
                         </div>
                       </div>
+
+                      {p.revisar && (
+                        <div className="mt-2 bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-xs text-amber-900 space-y-1">
+                          <p className="font-semibold flex items-center gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />{p.revisar}
+                          </p>
+                          {p.datos_anteriores?.descripcion && (
+                            <p>
+                              Antes: <span className="line-through text-amber-700/80">{p.datos_anteriores.descripcion}</span>
+                              {' → '}Ahora: <strong>{p.descripcion}</strong>
+                            </p>
+                          )}
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <button type="button" onClick={() => abrirEditar(p)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-semibold hover:bg-amber-100">
+                              <Pencil className="w-3 h-3" />Corregir nombre o foto
+                            </button>
+                            <button type="button" onClick={() => marcarRevisado(p.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-semibold hover:bg-amber-100">
+                              <Check className="w-3 h-3" />Está bien así
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-gray-500 hidden md:table-cell">{p.categoria}</td>
                     <td className="px-4 py-3 text-right font-bold text-brand-purple-800">{formatPrecio(p.precio)}</td>
@@ -411,8 +483,9 @@ export default function AdminProductos() {
 
             <div className="p-6 space-y-4">
               <p className="text-sm text-gray-500">
-                Buscá por código o por nombre. Los datos salen de Supabase, así que el
-                producto ya viene con el precio y el stock del miniservice.
+                Escribí el código del sistema del súper (o el nombre). Están todos los
+                productos del sistema, así que viene solo con su descripción, precio y stock;
+                después le ponés el nombre para la página y la foto.
               </p>
 
               <div className="flex gap-2">
@@ -459,8 +532,10 @@ export default function AdminProductos() {
                     <div className="flex-1 min-w-0">
                       <p className="font-medium text-gray-900 line-clamp-1">{r.descripcion}</p>
                       <p className="text-xs text-gray-400">
-                        #{r.codigo} · {r.categoria} · stock {r.stock}
-                        {r.publicado && <span className="text-green-700 font-semibold"> · ya está en la página</span>}
+                        #{r.codigo}{r.categoria ? ` · ${r.categoria}` : ''} · stock {r.stock}
+                        {r.publicado
+                          ? <span className="text-green-700 font-semibold"> · ya está en la página</span>
+                          : <span className="text-gray-500"> · todavía no está en la página</span>}
                       </p>
                     </div>
                     <span className="font-bold text-brand-purple-800 flex-shrink-0">{formatPrecio(r.precio)}</span>
@@ -549,15 +624,24 @@ export default function AdminProductos() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1.5">Nombre del producto *</label>
+                <label className="block text-xs font-semibold text-gray-600 mb-1.5">Descripción en el sistema del súper *</label>
                 <input name="descripcion" value={form.descripcion} onChange={handleChange}
-                  required className="input" placeholder="Nombre del producto" />
+                  required className="input" placeholder="Como figura en el sistema del súper" />
+                {modal !== 'crear' && (
+                  <p className="text-[11px] text-gray-400 mt-1">Se actualiza sola con cada sincronización.</p>
+                )}
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1.5">Descripción web</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-gray-600">Nombre en la página (lo que ve el cliente)</label>
+                  <button type="button" onClick={() => setForm(p => ({ ...p, descripcion_web: sugerirNombreWeb(p.descripcion) }))}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand-purple-700 hover:underline">
+                    <Sparkles className="w-3 h-3" />Sugerir
+                  </button>
+                </div>
                 <textarea name="descripcion_web" value={form.descripcion_web} onChange={handleChange}
-                  className="input resize-none" rows={2} placeholder="Descripción para la página web" />
+                  className="input resize-none" rows={2} placeholder="Ej: Yerba Cruz de Malta x 250 g" />
               </div>
 
               <div className="grid grid-cols-2 gap-3">

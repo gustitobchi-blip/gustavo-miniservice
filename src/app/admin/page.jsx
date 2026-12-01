@@ -67,7 +67,8 @@ export default function AdminDashboard() {
 
     const [{ count: cProds }, { count: cUsers }, { count: cPedidos }, { data: ventas }, { data: pedidos }] =
       await Promise.all([
-        supabase.from('productos').select('*', { count: 'exact', head: true }).eq('activo', true),
+        // En la base están todos los productos del sistema del súper; acá cuentan los de la página.
+        supabase.from('productos').select('*', { count: 'exact', head: true }).eq('publicado', true),
         supabase.from('clientes').select('*', { count: 'exact', head: true }),
         supabase.from('pedidos').select('*', { count: 'exact', head: true }),
         supabase.from('pedidos').select('total'),
@@ -194,7 +195,7 @@ export default function AdminDashboard() {
   };
 
   const CARDS = [
-    { label: 'Productos activos', value: stats.productos, icon: Package,     color: 'bg-brand-purple-100 text-brand-purple-700', href: '/admin/productos', cta: 'Gestionar productos' },
+    { label: 'Productos en la página', value: stats.productos, icon: Package,     color: 'bg-brand-purple-100 text-brand-purple-700', href: '/admin/productos', cta: 'Gestionar productos' },
     { label: 'Usuarios',          value: stats.usuarios,  icon: Users,        color: 'bg-blue-100 text-blue-700',   href: '/admin/usuarios',  cta: 'Gestionar usuarios' },
     { label: 'Pedidos totales',   value: stats.pedidos,   icon: ShoppingBag,  color: 'bg-green-100 text-green-700', href: '/admin/pedidos',   cta: 'Ver pedidos' },
     { label: 'Ventas totales',    value: formatPrecio(stats.ventas), icon: TrendingUp, color: 'bg-yellow-100 text-yellow-700', href: '/admin/ventas', cta: 'Ver ventas' },

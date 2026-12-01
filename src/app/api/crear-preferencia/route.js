@@ -113,7 +113,7 @@ async function calcularCobro(supabase, pedido) {
   const claves = [...new Set(detalle.map(d => String(d.codigo_producto)))];
   const ids = claves.filter(c => /^\d+$/.test(c));
 
-  const campos = 'id, codigo, descripcion, precio, unidad, activo';
+  const campos = 'id, codigo, descripcion, precio, unidad, activo, publicado';
   const [porId, porCodigo] = await Promise.all([
     ids.length ? supabase.from('productos').select(campos).in('id', ids) : { data: [] },
     supabase.from('productos').select(campos).in('codigo', claves),
@@ -127,7 +127,8 @@ async function calcularCobro(supabase, pedido) {
   for (const d of detalle) {
     const prod = buscar(String(d.codigo_producto));
     const precio = Number(prod?.precio);
-    if (!prod || prod.activo === false || !(precio > 0)) {
+    // Sacado de la página (o código liberado) mientras estaba en el carrito.
+    if (!prod || prod.activo === false || prod.publicado === false || !(precio > 0)) {
       return { error: `"${d.descripcion}" ya no está disponible. Sacalo del carrito para seguir.` };
     }
     const cantidad = Number(d.cantidad);
