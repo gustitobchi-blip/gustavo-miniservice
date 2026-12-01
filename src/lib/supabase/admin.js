@@ -23,5 +23,8 @@ export function createAdminClient() {
 
   return createSupabaseClient(url, serviceKey || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
+    // Next.js 14 guarda en caché los fetch del servidor: sin esto, las rutas de
+    // API leían datos viejos (precios, estado de la sincronización, pedidos).
+    global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }) },
   });
 }
