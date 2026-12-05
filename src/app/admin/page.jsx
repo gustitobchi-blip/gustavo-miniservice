@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Package, Users, ShoppingBag, TrendingUp, LogOut, ChevronRight, Store,
-  Bell, BellOff, RefreshCw, Inbox, BarChart2,
+  Bell, BellOff, RefreshCw, Inbox, BarChart2, ClipboardCheck,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { formatPrecio } from '@/lib/productos';
@@ -282,6 +282,19 @@ export default function AdminDashboard() {
 
         {/* ¿La página muestra los precios y el stock del último archivo del súper? */}
         <EstadoSincronizacion />
+
+        {/* Control de stock y códigos (según el archivo del súper, con negativos y DISPO) */}
+        <Link href="/admin/control-stock"
+          className="card p-4 mb-8 -mt-4 flex items-center gap-3 hover:shadow-sm hover:border-brand-purple-200">
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-red-50 text-red-700 flex-shrink-0">
+            <ClipboardCheck className="w-5 h-5" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="font-bold text-gray-900 text-sm">Control de stock y códigos</p>
+            <p className="text-xs text-gray-500">Productos en negativo, saltos raros, stock quieto y códigos libres para productos nuevos.</p>
+          </div>
+          <ChevronRight className="w-4 h-4 text-gray-400 flex-shrink-0" />
+        </Link>
 
         {/* Stats — la tarjeta no es clickeable, solo el botón de abajo */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
